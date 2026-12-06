@@ -212,14 +212,10 @@ def load_error_test_specs_from(filename: str) -> set[str]:
         return set()
 
 def get_default_spawn_method() -> str:
-    if sys.platform == "win32":
-        return "spawn"
-    else:
-        # Although fork is not the default on macOS, in the context of this test runner
-        # that only collects tests before to spawn the workers, it is safe to use fork
-        # because it is unlikely that the code under test creates file
-        # descriptors or threads at import time. In such case, they have --spawn-method.
-        return "fork"
+    # Collection imports project modules in the parent process. Forking that
+    # process can duplicate initialized native runtimes and threads, which can
+    # crash workers before they report a test outcome.
+    return "spawn"
 
 def build_cli() -> argparse.ArgumentParser:
     class RawDescriptionWithArgumentDefaultsHelpFormatter(

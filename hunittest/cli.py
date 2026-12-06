@@ -8,6 +8,7 @@ import argparse
 import os
 from textwrap import dedent
 import subprocess
+from contextlib import nullcontext
 import shutil
 import hashlib
 import multiprocessing
@@ -33,6 +34,7 @@ from hunittest.utils import protect_cwd
 from hunittest import envar
 from hunittest.runner import run_monoproc_tests
 from hunittest.runner import run_parallel_tests
+from hunittest.runner import ParallelTestPool
 from hunittest.coveragelib import COVERAGE_ENABLED
 from hunittest.coveragelib import add_coverage_cmdline_arguments
 from hunittest.coveragelib import CoverageInstrument
@@ -415,6 +417,11 @@ def _do_main(options: argparse.Namespace) -> int:
     log_filename = get_log_filename()
     status_db = StatusDB(get_status_filename(options))
     result = None
+    if options.njobs == 1 or options.collect_only:
+        worker_pool_context = nullcontext()
+    else:
+        multiprocessing.set_start_method(options.spawn_method)
+        worker_pool_context = ParallelTestPool(options.njobs)
     with LinePrinter(quiet=options.quiet,
                      color_mode=options.color,
                      isatty=True if options.tty else None,
@@ -425,7 +432,8 @@ def _do_main(options: argparse.Namespace) -> int:
              options.pattern,
              log_filename=log_filename,
              strip_unittest_traceback=options.strip_unittest_traceback,
-             show_progress=not options.no_progress) as result_printer:
+             show_progress=not options.no_progress) as result_printer, \
+         worker_pool_context as worker_pool:
         # Collect only top level test specs (i.e. packages and modules, not test
         # classes and methods), because we have to tell the coverage package to
         # omit them. The omition could be done only when the reporting is
@@ -475,11 +483,11 @@ def _do_main(options: argparse.Namespace) -> int:
                         failfast=failfast
                     )
                     result = HTestResultServer(**result_options)
-                    multiprocessing.set_start_method(options.spawn_method)
                     run_parallel_tests(test_names, result,
                                          njobs=options.njobs,
                                          cov_args=cov_args,
-                                         worker_kwargs=worker_kwargs)
+                                         worker_kwargs=worker_kwargs,
+                                         pool=worker_pool)
             result.print_summary()
             printer.new_line()
         except Exception as e:

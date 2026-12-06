@@ -32,7 +32,7 @@ from hunittest.utils import mkdir_p
 from hunittest.utils import protect_cwd
 from hunittest import envar
 from hunittest.runner import run_monoproc_tests
-from hunittest.runner import run_concurrent_tests
+from hunittest.runner import run_parallel_tests
 from hunittest.coveragelib import COVERAGE_ENABLED
 from hunittest.coveragelib import add_coverage_cmdline_arguments
 from hunittest.coveragelib import CoverageInstrument
@@ -476,7 +476,7 @@ def _do_main(options: argparse.Namespace) -> int:
                     )
                     result = HTestResultServer(**result_options)
                     multiprocessing.set_start_method(options.spawn_method)
-                    run_concurrent_tests(test_names, result,
+                    run_parallel_tests(test_names, result,
                                          njobs=options.njobs,
                                          cov_args=cov_args,
                                          worker_kwargs=worker_kwargs)

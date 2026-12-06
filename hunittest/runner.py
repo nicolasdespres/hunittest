@@ -70,11 +70,11 @@ def _worker_run(
                     raise RuntimeError("worker {} received unexpected message: "
                                        "{!r}".format(worker_id, msg))
 
-def run_concurrent_tests(
+def run_parallel_tests(
         test_names: Sequence[str], result: HTestResultServer, njobs: int = 0,
         cov_args: dict[str, Any] | None = None,
         worker_kwargs: dict[str, Any] | None = None) -> None:
-    """Run multiple tests concurrently using multiple process.
+    """Run multiple tests in parallel using multiple process.
 
     This function is executed in the master process. It distribute tests to
     each worker. The scheduling is trivial: when a worker finished the next

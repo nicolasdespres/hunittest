@@ -6,12 +6,15 @@ import unittest
 import multiprocessing as mp
 import sys
 import traceback
+from datetime import timedelta
 from multiprocessing.connection import Connection, wait
 from typing import Any, NamedTuple, Sequence, cast
 
 from hunittest.unittestresultlib import HTestResultClient
 from hunittest.unittestresultlib import HTestResult
 from hunittest.unittestresultlib import HTestResultServer
+from hunittest.unittestresultlib import Status
+from hunittest.unittestresultlib import SubtestResult
 from hunittest.unittestresultlib import TestResultMsg
 from hunittest.coveragelib import CoverageInstrument
 
@@ -19,14 +22,7 @@ class _ErrMsg(NamedTuple):
     """Message representing an uncaught exception raised in the worker process.
     """
 
-    type: type[BaseException]
-    value: BaseException
     msg: list[str]
-
-    def print_exception(self, prefix: str) -> None:
-        for item in self.msg:
-            for line in item.splitlines():
-                print(prefix, line)
 
 _testLoader: unittest.TestLoader = unittest.loader.defaultTestLoader
 
@@ -60,10 +56,9 @@ def _worker_run(
                 elif isinstance(msg, str):
                     try:
                         _worker_run_aux(msg, result)
-                    except (Exception, KeyboardInterrupt, SystemExit) as e:
-                        msg_obj = _ErrMsg(
-                            type(e), e,
-                            traceback.format_exception(*sys.exc_info()))
+                    except (Exception, KeyboardInterrupt, SystemExit):
+                        msg_obj = _ErrMsg(traceback.format_exception(
+                            *sys.exc_info()))
                         conn.send((worker_id, msg_obj))
                         done = True
                 else:
@@ -88,6 +83,7 @@ def run_parallel_tests(
 
     def start_test(conn: Connection, test_name: str) -> None:
         conn.send(test_name)
+        active_tests[conn] = test_name
         result.startTest(test_name)
 
     def stop_worker(conn: Connection) -> None:
@@ -101,18 +97,38 @@ def run_parallel_tests(
     ### Create workers
     conns: list[Connection] = []
     workers: list[mp.Process] = []
+    workers_by_conn: dict[Connection, mp.Process] = {}
+    active_tests: dict[Connection, str] = {}
     for i in range(nproc):
         my_conn, worker_conn = mp.Pipe()
         proc = mp.Process(target=_worker_run,
                           args=(worker_conn, i, worker_kwargs, cov_args))
         conns.append(my_conn)
         workers.append(proc)
+        workers_by_conn[my_conn] = proc
         proc.start()
         # We close the writable end of the pipe now to be sure that
         # p is the only process which owns a handle for it.  This
         # ensures that when p closes its handle for the writable end,
         # wait() will promptly report the readable end as being ready.
         worker_conn.close()
+
+    def process_worker_error(
+            test_name: str, detail: str, trace: list[str]) -> None:
+        error = RuntimeError(detail)
+        result.process_result(TestResultMsg(
+            stdout=None,
+            stderr=None,
+            test_name=test_name,
+            total_time=timedelta(0),
+            results=[SubtestResult(
+                status=Status.ERROR,
+                error=(RuntimeError, error, trace),
+                reason=None,
+                params=None,
+            )],
+        ))
+
     ### Distribute work
     try:
         # Bootstrap the pool of workers by sending one test to each of them.
@@ -126,16 +142,38 @@ def run_parallel_tests(
                 try:
                     msg = conn.recv()
                 except EOFError:
-                    # The other end of the connection has been closed. Remove
-                    # it so that we exit the loop when the connections list is
-                    # empty.
                     conns.remove(conn)
+                    test_name = active_tests.pop(conn, None)
+                    if test_name is not None:
+                        proc = workers_by_conn[conn]
+                        proc.join()
+                        detail = (
+                            "worker exited unexpectedly while running '{}'"
+                            .format(test_name)
+                        )
+                        if proc.exitcode is not None:
+                            detail += " (exit code {})".format(proc.exitcode)
+                        process_worker_error(
+                            test_name, detail, [detail + "\n"])
+                    conn.close()
                 else:
                     # Print results and send new test.
                     worker_id, obj = cast(tuple[int, object], msg)
                     if isinstance(obj, _ErrMsg):
-                        obj.print_exception("[worker{}]".format(worker_id))
+                        test_name = active_tests.pop(conn, None)
+                        if test_name is None:
+                            raise RuntimeError(
+                                "worker {} reported an error without an "
+                                "active test".format(worker_id))
+                        process_worker_error(
+                            test_name,
+                            "worker {} raised an uncaught exception while "
+                            "running '{}'".format(worker_id, test_name),
+                            obj.msg)
+                        conns.remove(conn)
+                        conn.close()
                     elif isinstance(obj, TestResultMsg):
+                        active_tests.pop(conn)
                         result.process_result(obj)
                         # Start next test if there is still some
                         if t < ntest and not result.shouldStop:
@@ -148,9 +186,20 @@ def run_parallel_tests(
                                            "message {!r} "
                                            "from worker {}"
                                            .format(obj, worker_id))
+        if t < ntest and not result.shouldStop:
+            for test_name in test_names[t:]:
+                detail = (
+                    "test '{}' was not run because no worker process "
+                    "remained".format(test_name)
+                )
+                result.startTest(test_name)
+                process_worker_error(test_name, detail, [detail + "\n"])
     finally:
-        for conn in conns:
-            stop_worker(conn)
+        for conn in list(conns):
+            try:
+                stop_worker(conn)
+            except OSError:
+                pass
             conn.close()
         ### Wait for workers to finish.
         # FIXME(Nicolas Despres): Add a timeout on join()

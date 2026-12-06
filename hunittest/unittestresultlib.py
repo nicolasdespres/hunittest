@@ -542,7 +542,7 @@ class SummaryPrinter:
             status_counters: StatusCounters,
             subtests_status_counters: StatusCounters,
             total_time: timedelta, mean_split_time: timedelta,
-            wall_time: timedelta) -> None:
+            wall_time: timedelta, nprocessors: int | None = None) -> None:
         total_count = str(tests_run)
         caption = "tests"
         if subtests_run > 0:
@@ -551,8 +551,10 @@ class SummaryPrinter:
         ### Print main summary
         formatter = "{run_status} {total_count} {caption} in "\
                     "{wall_time} (avg: {mean_split_time}; "\
-                    "total: {total_time}; speedup: {speedup:.2f})"
+                    "total: {total_time}; speedup: {speedup:.2f}; "\
+                    "procs: {processors})"
         speedup = total_time / wall_time if wall_time else 0
+        processors = "single" if nprocessors is None else str(nprocessors)
         msg = formatter.format(
             run_status=self._format_run_status(status_counters),
             total_count=total_count,
@@ -561,6 +563,7 @@ class SummaryPrinter:
             mean_split_time=timedelta_to_hstr(mean_split_time),
             wall_time=timedelta_to_hstr(wall_time),
             speedup=speedup,
+            processors=processors,
         )
         self._printer.log_overwrite_nl(msg)
         ### Print detailed summary
@@ -1005,7 +1008,7 @@ class HTestResult(Walltime,
     def addDuration(self, test: unittest.TestCase, elapsed: float) -> None:
         pass  # We already track the duration of each test using the stopwatch.
 
-    def print_summary(self) -> None:
+    def print_summary(self, nprocessors: int | None = None) -> None:
         prev_counters = self.load_status()
         self._printer.print_summary(
             self.testsRun, self.subtestsRun,
@@ -1014,7 +1017,8 @@ class HTestResult(Walltime,
             self.subtests_status_counters,
             self.stopwatch.total_split_time,
             self.stopwatch.mean_split_time,
-            self.walltime)
+            self.walltime,
+            nprocessors)
         self.save_status()
 
 # Message representing the result of test.
@@ -1175,7 +1179,7 @@ class HTestResultServer(Walltime,
                                     self.last_split_time,
                                     err=err, reason=reason, params=params)
 
-    def print_summary(self) -> None:
+    def print_summary(self, nprocessors: int | None = None) -> None:
         prev_counters = self.load_status()
         self._printer.print_summary(
             self.testsRun, self.subtestsRun,
@@ -1184,7 +1188,8 @@ class HTestResultServer(Walltime,
             self.subtests_status_counters,
             self.total_split_time,
             self.mean_split_time,
-            self.walltime)
+            self.walltime,
+            nprocessors)
         self.save_status()
 
     @property

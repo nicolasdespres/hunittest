@@ -478,17 +478,19 @@ def _do_main(options: argparse.Namespace) -> int:
                 if options.njobs == 1:
                     result = HTestResult(**result_options)
                     run_monoproc_tests(test_names, result, cov)
+                    nprocessors = None
                 else:
                     worker_kwargs = dict(
                         failfast=failfast
                     )
                     result = HTestResultServer(**result_options)
-                    run_parallel_tests(test_names, result,
-                                         njobs=options.njobs,
-                                         cov_args=cov_args,
-                                         worker_kwargs=worker_kwargs,
-                                         pool=worker_pool)
-            result.print_summary()
+                    nprocessors = run_parallel_tests(
+                        test_names, result,
+                        njobs=options.njobs,
+                        cov_args=cov_args,
+                        worker_kwargs=worker_kwargs,
+                        pool=worker_pool)
+            result.print_summary(nprocessors)
             printer.new_line()
         except Exception as e:
             if options.raise_exception:

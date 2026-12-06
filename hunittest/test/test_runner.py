@@ -32,10 +32,11 @@ class TestRunParallelTests(unittest.TestCase):
     def test_assertion_failure_is_reported(self) -> None:
         result = RecordingResult()
 
-        run_parallel_tests([
+        nprocessors = run_parallel_tests([
             "hunittest.test.multiproc_fixture.FailureFixture.test_failure",
-        ], result, njobs=1)
+        ], result, njobs=4)
 
+        self.assertEqual(1, nprocessors)
         self.assertEqual(1, len(result.processed))
         outcome = result.processed[0].results[0]
         self.assertIs(Status.FAIL, outcome.status)

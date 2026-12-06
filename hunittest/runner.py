@@ -139,7 +139,7 @@ def run_parallel_tests(
         test_names: Sequence[str], result: HTestResultServer, njobs: int = 0,
         cov_args: dict[str, Any] | None = None,
         worker_kwargs: dict[str, Any] | None = None,
-        pool: ParallelTestPool | None = None) -> None:
+        pool: ParallelTestPool | None = None) -> int:
     """Run multiple tests in parallel using multiple process.
 
     This function is executed in the master process. It distribute tests to
@@ -151,7 +151,7 @@ def run_parallel_tests(
     """
     ntest = len(test_names)
     if ntest == 0:
-        return
+        return 0
     local_pool = pool is None
     if pool is None:
         if njobs <= 0:
@@ -270,6 +270,7 @@ def run_parallel_tests(
             p.join()
         if local_pool:
             pool.close()
+    return nproc
 
 def run_monoproc_tests(
         test_names: Sequence[str], result: HTestResult,
